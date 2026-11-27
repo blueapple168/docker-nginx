@@ -1,0 +1,41 @@
+# GHCR 包元数据维护: 设置容器包描述 (描述会显示在包页面顶部)
+#
+# 用法: Actions -> GHCR Package Meta -> Run workflow
+#   description 留空 -> 使用内置默认文案
+#
+# 注意: 包名固定为 nginx (user 命名空间 blueapple168)。
+
+name: GHCR Package Meta
+
+on:
+  workflow_dispatch:
+    inputs:
+      description:
+        description: "GHCR 包描述 (留空使用默认文案)"
+        required: false
+        default: ""
+
+permissions:
+  packages: write
+
+jobs:
+  set-description:
+    name: Set package description
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update GHCR package description
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DESC: ${{ inputs.description }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DESC}" ]; then
+            DESC='UOS Server 20 (1070a) nginx stable container images: nginx-stable / nginx-stable-otel / nginx-check-fair variants, multi-arch (amd64 + arm64). Auto-built by GitHub Actions when nginx publishes a new stable release. check-fair = upstream_check + upstream_fair modules built from source.'
+          fi
+          echo "Setting description: ${DESC}"
+          curl -fsSL -X PATCH \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/user/packages/container/nginx" \
+            -d "$(jq -n --arg d "${DESC}" '{description: $d}')"
+          echo "::notice::GHCR package description updated"
