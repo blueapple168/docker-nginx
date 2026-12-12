@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>nginx + SkyWalking</title>
+    <style>
+        body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 60px auto; padding: 0 20px; color: #333; }
+        h1 { font-size: 1.6em; border-bottom: 2px solid #00b96b; padding-bottom: 8px; }
+        code { background: #f4f4f4; padding: 2px 6px; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; }
+        td { padding: 6px 10px; border-bottom: 1px solid #eee; }
+        td:first-child { color: #666; width: 40%; }
+    </style>
+</head>
+<body>
+    <h1>nginx + SkyWalking nginx-lua</h1>
+    <table>
+        <tr><td>Service</td><td><code>SW_SERVICE_NAME</code></td></tr>
+        <tr><td>Instance</td><td><code>SW_SERVICE_INSTANCE</code></td></tr>
+        <tr><td>Collector</td><td><code>SW_COLLECTOR_ADDRESS</code> (SkyWalking OAP HTTP 地址)</td></tr>
+        <tr><td>健康检查</td><td><code>GET /health</code></td></tr>
+        <tr><td>状态查询</td><td><code>GET /skywalking/status</code></td></tr>
+    </table>
+    <p>链路数据上报到 SkyWalking OAP 后, 可在 SkyWalking UI / 可观测平台查看应用拓扑与调用链路。</p>
+</body>
+</html>

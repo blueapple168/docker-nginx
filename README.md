@@ -18,9 +18,15 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
     ├── Dockerfile
     ├── default.conf
     └── nginx.conf
+└── nginx-stable-skywalking/             # 变体 4：源码编译 lua-nginx-module + skywalking-nginx-lua 链路追踪
+    ├── Dockerfile
+    ├── nginx.conf
+    ├── default.conf
+    ├── start.sh
+    └── index.html
 ```
 
-## 产物（共 3 套镜像 × 2 架构）
+## 产物（共 4 套镜像 × 2 架构）
 
 镜像仓库：`ghcr.io/blueapple168/nginx`
 
@@ -29,6 +35,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 | stable | `<版本>-uos`（如 `1.30.6-uos`） | `latest` | linux/amd64, linux/arm64 |
 | otel | `<版本>-otel-uos`（如 `1.30.6-otel-uos`） | `otel-latest` | linux/amd64, linux/arm64 |
 | check-fair | `<版本>-check-fair-uos`（如 `1.30.8-check-fair-uos`） | `check-fair-latest` | linux/amd64, linux/arm64 |
+| skywalking | `<版本>-skywalking-uos`（如 `1.30.8-skywalking-uos`） | `skywalking-latest` | linux/amd64, linux/arm64 |
 
 构建过程会先推送单架构临时 tag（`<最终tag>-amd64` / `<最终tag>-arm64`），再由 merge job 用 `docker buildx imagetools create` 合成 multi-arch manifest；`docker pull` / `docker run` 按宿主机架构自动选择。
 
@@ -37,7 +44,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 ## 版本触发机制（只跟踪官方 Stable 分支）
 
 1. Workflow 每天 `02:00 UTC` 定时运行，抓取 `https://nginx.org/en/download.html`，**严格解析 "Stable version" 区块**的版本号（逐行扫描 + 区块截断，显式排除 Mainline 和 Legacy versions，并断言 Stable ≠ Mainline）；
-2. 构建前校验官方 stable yum 仓库 `packages/centos/8/{x86_64,aarch64}/RPMS/` 中该版本的 rpm 齐全——主包缺任一架构即失败；`nginx-module-otel` 双架构齐全才构建 otel 变体，否则跳过 otel 只构建 stable；check-fair 变体校验三个源码 URL（nginx.org 源码包 + 两个 GitHub 模块）可达后才构建；
+2. 构建前校验官方 stable yum 仓库 `packages/centos/8/{x86_64,aarch64}/RPMS/` 中该版本的 rpm 齐全——主包缺任一架构即失败；`nginx-module-otel` 双架构齐全才构建 otel 变体，否则跳过 otel 只构建 stable；check-fair 变体校验三个源码 URL（nginx.org 源码包 + 两个 GitHub 模块）可达后才构建；skywalking 变体校验 7 个源码 URL（nginx.org 源码包 + luajit2/lua-nginx-module/lua-resty-core/lua-resty-lrucache/lua-cjson/skywalking-nginx-lua）可达后才构建；
 3. 与仓库中的 git tag `nginx-v<版本>` 比对——不存在则认为有新版本，触发构建；
 4. 构建成功后自动打 tag `nginx-v<版本>`，下次不再重复构建。
 
@@ -50,7 +57,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 | Job | 作用 |
 |---|---|
 | `detect` | 解析 nginx 最新 stable 版本，比对 git tag 决定是否构建 |
-| `build-and-publish` | matrix：`variant(stable/otel/check-fair) × platform(amd64/arm64)` = 6 个独立 job；amd64→`ubuntu-latest`，arm64→`ubuntu-24.04-arm` 原生 runner（public 仓库免费，不用 QEMU）；推单架构 tag 后跑 Trivy 扫描（出报告不阻断） |
+| `build-and-publish` | matrix：`variant(stable/otel/check-fair/skywalking) × platform(amd64/arm64)` = 8 个独立 job；amd64→`ubuntu-latest`，arm64→`ubuntu-24.04-arm` 原生 runner（public 仓库免费，不用 QEMU）；推单架构 tag 后跑 Trivy 扫描（出报告不阻断） |
 | `merge-manifest` | 校验两个 arch tag 都存在后，`imagetools create` 合成 multi-arch manifest 到版本 tag + 浮动 tag；`always()` 保证单变体失败不影响另一变体 |
 | `tag-release` | 构建成功后打 `nginx-v<版本>`，完成版本闭环 |
 
@@ -71,6 +78,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 - **仓库可见性**：若仓库为 private，`ubuntu-24.04-arm` 不可免费用，需评估费用或退回 QEMU 方案。
 - **GHCR 首次推送**后，包默认为 private，需到 GitHub Packages 设置里按需调整可见性（内网拉取需能访问 ghcr.io）。
 - otel 镜像的 `nginx.conf` 默认上报端点 `${OTEL_ENDPOINT:-otel-collector:4317}`，可用环境变量 `OTEL_ENDPOINT` / `OTEL_TOKEN` / `OTEL_SERVICE_NAME` 覆盖。
+- skywalking 镜像基于 apache/skywalking-nginx-lua 官方方案（LuaJIT2 + lua-nginx-module + lua-cjson，v1.0.1 已自带 resty/http 与 resty/jit-uuid），运行时环境变量：`SW_SERVICE_NAME` / `SW_SERVICE_INSTANCE` / `SW_COLLECTOR_ADDRESS`（SkyWalking OAP HTTP 地址，如 `http://oap:12800`，未设置则仅本地埋点不上报）/ `SW_IGNORE_SUFFIX`；健康检查 `GET /health`，状态 `GET /skywalking/status`。
 - Actions 引用中 `docker/setup-buildx-action`、`docker/login-action`、`lhotari/sandboxed-trivy-action` 已按参考 workflow 用 commit SHA 锁定；`actions/checkout@v5`、`actions/upload-artifact@v4` 建议后续也换成 SHA 锁定。
 
 ## 快速开始

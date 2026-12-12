@@ -45,6 +45,7 @@ on:
       - "nginx-stable/**"
       - "nginx-stable-otel/**"
       - "nginx-check-fair/**"
+      - "nginx-stable-skywalking/**"
       - ".github/workflows/docker_build_and_publish_uos.yml"
 
 permissions:
@@ -183,6 +184,26 @@ jobs:
           done
           echo "build_check_fair=${BUILD_CHECK_FAIR}" >> "$GITHUB_OUTPUT"
 
+          # ---- skywalking 变体: 源码 URL 可达性校验 (LuaJIT2/lua-nginx-module/resty-core/lrucache/cjson/skywalking-nginx-lua) ----
+          BUILD_SKYWALKING=true
+          for u in \
+            "https://nginx.org/download/nginx-${VER}.tar.gz" \
+            "https://codeload.github.com/openresty/luajit2/tar.gz/refs/tags/v2.1-20250826" \
+            "https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/v0.10.29R2" \
+            "https://codeload.github.com/openresty/lua-resty-core/tar.gz/refs/tags/v0.1.31" \
+            "https://codeload.github.com/openresty/lua-resty-lrucache/tar.gz/refs/tags/v0.13" \
+            "https://codeload.github.com/openresty/lua-cjson/tar.gz/refs/tags/2.1.0.11" \
+            "https://codeload.github.com/apache/skywalking-nginx-lua/tar.gz/refs/tags/v1.0.1"; do
+            c=$(curl -sS -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 30 -I "$u" 2>/dev/null || echo "000")
+            if [ "$c" != "200" ] && [ "$c" != "302" ]; then
+              echo "::warning::skywalking 源码不可达 (HTTP ${c}): ${u}"
+              BUILD_SKYWALKING=false
+            else
+              echo "✓ skywalking 源可达 (HTTP ${c}): ${u}"
+            fi
+          done
+          echo "build_skywalking=${BUILD_SKYWALKING}" >> "$GITHUB_OUTPUT"
+
       - name: Check if already built
         id: check
         env:
@@ -231,7 +252,7 @@ jobs:
         # variant 必须把所有值列在顶层数组; 只写在 include 里会生成缺少 platform/runner
         # 的孤儿组合 (runs-on 为空), matrix 展开报错, 整个 build job 创建失败
         # (run 45947452245 的教训)。
-        variant: [stable, otel, check-fair]
+        variant: [stable, otel, check-fair, skywalking]
         platform: [linux/amd64, linux/arm64]
         include:
           # 变体 -> context / tag 后缀 / 浮动 tag / detect 输出开关名
@@ -251,6 +272,12 @@ jobs:
             tag_suffix: -check-fair-uos
             floating_tag: check-fair-latest
             enabled_ref: build_check_fair
+          # skywalking: 源码编译 nginx + lua-nginx-module, 集成 skywalking-nginx-lua 追踪
+          - variant: skywalking
+            context: nginx-stable-skywalking
+            tag_suffix: -skywalking-uos
+            floating_tag: skywalking-latest
+            enabled_ref: build_skywalking
           # 平台 -> runner
           - platform: linux/amd64
             runner: ubuntu-latest
@@ -301,6 +328,7 @@ jobs:
           docker buildx build \
             --build-arg "OS_VERSION=20-1070a" \
             --build-arg "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            --build-arg "NGINX_VERSION=${VER}" \
             --platform "${{ matrix.platform }}" \
             --tag "${IMAGE_REPO}:${ARCH_TAG}" \
             --metadata-file "${GITHUB_WORKSPACE}/buildx-${ARCH_TAG}.json" \
@@ -355,7 +383,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stable, otel, check-fair]
+        variant: [stable, otel, check-fair, skywalking]
         include:
           - variant: stable
             tag_suffix: -uos
@@ -366,6 +394,9 @@ jobs:
           - variant: check-fair
             tag_suffix: -check-fair-uos
             floating_tag: check-fair-latest
+          - variant: skywalking
+            tag_suffix: -skywalking-uos
+            floating_tag: skywalking-latest
     env:
       VER: ${{ needs.detect.outputs.version }}
     steps:
