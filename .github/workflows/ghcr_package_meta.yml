@@ -4,6 +4,13 @@
 #   description 留空 -> 使用内置默认文案
 #
 # 注意: 包名固定为 nginx (user 命名空间 blueapple168)。
+#
+# 权限说明: GitHub 已知限制 —— GITHUB_TOKEN 调用 /user/packages/* REST API
+# 管理 user 命名空间的包会返回 404 (对 org 命名空间的包才可用)。
+# 要通过 API 设置描述, 需在仓库 Secrets 配置 GHCR_PAT (classic PAT,
+# 勾选 write:packages)。未配置 GHCR_PAT 时请到包页面手动设置:
+#   https://github.com/blueapple168/docker-nginx/pkgs/container/nginx
+#   -> About -> 右侧铅笔图标 -> 填写 Description -> Save
 
 name: GHCR Package Meta
 
@@ -25,17 +32,21 @@ jobs:
     steps:
       - name: Update GHCR package description
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
           DESC: ${{ inputs.description }}
         run: |
           set -euo pipefail
           if [ -z "${DESC}" ]; then
-            DESC='UOS Server 20 (1070a) nginx stable container images: nginx-stable / nginx-stable-otel / nginx-check-fair variants, multi-arch (amd64 + arm64). Auto-built by GitHub Actions when nginx publishes a new stable release. check-fair = upstream_check + upstream_fair modules built from source.'
+            DESC='UOS Server 20 (1070a) nginx stable container images: nginx-stable / nginx-stable-otel / nginx-check-fair / skywalking variants, multi-arch (amd64 + arm64). Auto-built by GitHub Actions when nginx publishes a new stable release. skywalking = lua-nginx-module + apache/skywalking-nginx-lua tracing.'
           fi
           echo "Setting description: ${DESC}"
-          curl -fsSL -X PATCH \
+          body="$(jq -n --arg d "${DESC}" '{description: $d}')"
+          if ! curl -fsSL -X PATCH \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/user/packages/container/nginx" \
-            -d "$(jq -n --arg d "${DESC}" '{description: $d}')"
+            -d "${body}"; then
+            printf '%s\n' "::error::设置描述失败 (GITHUB_TOKEN 无 /user/packages API 权限是 GitHub 已知限制)。两种解决办法: (1) 仓库 Settings -> Secrets -> actions 配置 GHCR_PAT (classic PAT, 勾选 write:packages) 后重跑本 workflow; (2) 包页面手动设置: https://github.com/blueapple168/docker-nginx/pkgs/container/nginx -> About -> 铅笔图标 -> Description -> Save" >&2
+            exit 1
+          fi
           echo "::notice::GHCR package description updated"
