@@ -35,7 +35,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 | stable | `<版本>-uos`（如 `1.30.6-uos`） | `latest` | linux/amd64, linux/arm64 |
 | otel | `<版本>-otel-uos`（如 `1.30.6-otel-uos`） | `otel-latest` | linux/amd64, linux/arm64 |
 | check-fair | `<版本>-check-fair-uos`（如 `1.30.8-check-fair-uos`） | `check-fair-latest` | linux/amd64, linux/arm64 |
-| skywalking | `<版本>-skywalking-uos`（如 `1.30.8-skywalking-uos`） | `skywalking-latest` | linux/amd64, linux/arm64 |
+| skywalking | `<版本>-skywalking`（如 `1.30.9-skywalking`） | `skywalking-latest` | linux/amd64, linux/arm64 |
 
 构建过程会先推送单架构临时 tag（`<最终tag>-amd64` / `<最终tag>-arm64`），再由 merge job 用 `docker buildx imagetools create` 合成 multi-arch manifest；`docker pull` / `docker run` 按宿主机架构自动选择。
 

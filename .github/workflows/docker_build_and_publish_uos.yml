@@ -69,6 +69,7 @@ jobs:
       build_stable: ${{ steps.ver.outputs.build_stable }}
       build_otel: ${{ steps.ver.outputs.build_otel }}
       build_check_fair: ${{ steps.ver.outputs.build_check_fair }}
+      build_skywalking: ${{ steps.ver.outputs.build_skywalking }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -275,7 +276,7 @@ jobs:
           # skywalking: 源码编译 nginx + lua-nginx-module, 集成 skywalking-nginx-lua 追踪
           - variant: skywalking
             context: nginx-stable-skywalking
-            tag_suffix: -skywalking-uos
+            tag_suffix: -skywalking
             floating_tag: skywalking-latest
             enabled_ref: build_skywalking
           # 平台 -> runner
@@ -395,7 +396,7 @@ jobs:
             tag_suffix: -check-fair-uos
             floating_tag: check-fair-latest
           - variant: skywalking
-            tag_suffix: -skywalking-uos
+            tag_suffix: -skywalking
             floating_tag: skywalking-latest
     env:
       VER: ${{ needs.detect.outputs.version }}
