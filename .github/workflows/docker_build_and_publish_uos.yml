@@ -300,24 +300,47 @@ jobs:
             if curl -fsS "http://127.0.0.1:18080/" >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          # 通用检查: 首页可访问
+          # 通用检查: 首页可访问 + 无 lua 初始化错误
           code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
           echo "GET / -> HTTP ${code}"
           [ "${code}" = "200" ] || { echo "::error::首页返回 HTTP ${code}" >&2; docker logs sw-test; exit 1; }
-          # skywalking 变体专项检查: 健康检查 + 状态接口 + lua 初始化日志
-          if [ "${{ matrix.variant }}" = "skywalking" ]; then
-            health=$(curl -fsS "http://127.0.0.1:18080/health")
-            status=$(curl -fsS "http://127.0.0.1:18080/skywalking/status")
-            echo "health: ${health}"
-            echo "status: ${status}"
-            echo "${health}" | grep -q "healthy"
-            echo "${status}" | grep -q '"status":"ok"'
-          fi
-          # lua 初始化错误 (resty.core 配对失败 / 依赖缺失等) 会打进容器日志
-          if docker logs sw-test 2>&1 | grep -q "\[error\]"; then
-            echo "::error::容器日志包含 [error], 初始化失败" >&2
+          if docker logs sw-test 2>&1 | grep -q "init_worker_by_lua error"; then
+            echo "::error::lua 初始化失败" >&2
             docker logs sw-test
             exit 1
+          fi
+          # skywalking 变体专项: 环境变量透传 + 健康检查 + 状态接口
+          if [ "${{ matrix.variant }}" = "skywalking" ]; then
+            docker rm -f sw-test
+            # 故意给一个不可达的 collector, 验证 SW_* 环境变量确实透传进 lua
+            # (nginx 默认清除父进程环境变量, 依赖 nginx.conf 的 env 指令放行)
+            docker run -d --name sw-test -p 18080:8080 \
+              -e SW_SERVICE_NAME='group::app' \
+              -e SW_COLLECTOR_ADDRESS="http://127.0.0.1:1" \
+              "sw-test:${{ matrix.variant }}"
+            for i in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:18080/health" >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            health=$(curl -fsS "http://127.0.0.1:18080/health")
+            echo "health: ${health}"
+            echo "${health}" | grep -q "healthy"
+            status=$(curl -fsS "http://127.0.0.1:18080/skywalking/status")
+            echo "status: ${status}"
+            echo "${status}" | grep -q '"status":"ok"'
+            echo "${status}" | grep -q '127.0.0.1:1'
+            if docker logs sw-test 2>&1 | grep -q "SW_COLLECTOR_ADDRESS 未设置"; then
+              echo "::error::SW_* 环境变量没有透传到 lua (检查 nginx.conf 的 env 指令)" >&2
+              docker logs sw-test
+              exit 1
+            fi
+            # 上报失败 (collector 不可达) 会打 [error], 属预期, 不做 [error] 检查;
+            # lua 初始化错误单独判:
+            if docker logs sw-test 2>&1 | grep -q "init_worker_by_lua error"; then
+              echo "::error::lua 初始化失败" >&2
+              docker logs sw-test
+              exit 1
+            fi
           fi
           echo "::notice::smoke test passed: ${{ matrix.variant }} (${{ matrix.platform }})"
 
