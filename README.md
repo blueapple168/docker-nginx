@@ -57,6 +57,7 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 | Job | 作用 |
 |---|---|
 | `detect` | 解析 nginx 最新 stable 版本，比对 git tag 决定是否构建 |
+| `test` | 测试门禁：先构建**不推送**的镜像并跑冒烟测试（首页 200、skywalking 专项 `/health` + `/skywalking/status`、容器日志无 `[error]`）；全部通过才允许正式构建，运行时问题（lua 依赖缺失、resty.core 配对等）在构建期拦截。测试构建与正式构建共享 gha buildx 缓存（`scope=test-<variant>-<platform>`），正式构建基本命中缓存 |
 | `build-and-publish` | matrix：`variant(stable/otel/check-fair/skywalking) × platform(amd64/arm64)` = 8 个独立 job；amd64→`ubuntu-latest`，arm64→`ubuntu-24.04-arm` 原生 runner（public 仓库免费，不用 QEMU）；推单架构 tag 后跑 Trivy 扫描（出报告不阻断） |
 | `merge-manifest` | 校验两个 arch tag 都存在后，`imagetools create` 合成 multi-arch manifest 到版本 tag + 浮动 tag；`always()` 保证单变体失败不影响另一变体 |
 | `tag-release` | 构建成功后打 `nginx-v<版本>`，完成版本闭环 |

@@ -230,17 +230,113 @@ jobs:
           fi
 
   # ------------------------------------------------------------------
+  # 1.5 测试门禁: 先构建"不推送"的镜像并跑冒烟测试, 全部通过才进入正式构建推送。
+  #     拦截运行时才暴露的问题 (lua-resty-core 版本配对、lua 依赖缺失等):
+  #     - /health、/skywalking/status (skywalking 变体) 返回 200 且内容正确
+  #     - 容器日志无 [error] (lua 初始化错误会打进 stderr)
+  #     测试构建与正式构建共享 gha buildx 缓存 (scope=test-<variant>-<platform>),
+  #     正式构建基本命中缓存, 只增加少量时间。
+  # ------------------------------------------------------------------
+  test:
+    name: Test ${{ matrix.variant }} (${{ matrix.platform }})
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true' && github.repository_owner == 'blueapple168'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stable, otel, check-fair, skywalking]
+        platform: [linux/amd64, linux/arm64]
+        include:
+          - variant: stable
+            context: nginx-stable
+            enabled_ref: build_stable
+          - variant: otel
+            context: nginx-stable-otel
+            enabled_ref: build_otel
+          - variant: check-fair
+            context: nginx-check-fair
+            enabled_ref: build_check_fair
+          - variant: skywalking
+            context: nginx-stable-skywalking
+            enabled_ref: build_skywalking
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    env:
+      VER: ${{ needs.detect.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Build test image (load only, no push)
+        if: needs.detect.outputs[matrix.enabled_ref] == 'true'
+        run: |
+          set -eux
+          scope="test-${{ matrix.variant }}-${{ matrix.platform }}"
+          docker buildx build \
+            --build-arg "OS_VERSION=20-1070a" \
+            --build-arg "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            --build-arg "NGINX_VERSION=${VER}" \
+            --platform "${{ matrix.platform }}" \
+            --tag "sw-test:${{ matrix.variant }}" \
+            --cache-from "type=gha,scope=${scope}" \
+            --cache-to "type=gha,mode=max,scope=${scope}" \
+            --load \
+            "${{ matrix.context }}"
+
+      - name: Smoke test
+        if: needs.detect.outputs[matrix.enabled_ref] == 'true'
+        run: |
+          set -euo pipefail
+          docker run -d --name sw-test -p 18080:8080 "sw-test:${{ matrix.variant }}"
+          # 等待 nginx 就绪
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:18080/" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          # 通用检查: 首页可访问
+          code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
+          echo "GET / -> HTTP ${code}"
+          [ "${code}" = "200" ] || { echo "::error::首页返回 HTTP ${code}" >&2; docker logs sw-test; exit 1; }
+          # skywalking 变体专项检查: 健康检查 + 状态接口 + lua 初始化日志
+          if [ "${{ matrix.variant }}" = "skywalking" ]; then
+            health=$(curl -fsS "http://127.0.0.1:18080/health")
+            status=$(curl -fsS "http://127.0.0.1:18080/skywalking/status")
+            echo "health: ${health}"
+            echo "status: ${status}"
+            echo "${health}" | grep -q "healthy"
+            echo "${status}" | grep -q '"status":"ok"'
+          fi
+          # lua 初始化错误 (resty.core 配对失败 / 依赖缺失等) 会打进容器日志
+          if docker logs sw-test 2>&1 | grep -q "\[error\]"; then
+            echo "::error::容器日志包含 [error], 初始化失败" >&2
+            docker logs sw-test
+            exit 1
+          fi
+          echo "::notice::smoke test passed: ${{ matrix.variant }} (${{ matrix.platform }})"
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f sw-test 2>/dev/null || true
+
+  # ------------------------------------------------------------------
   # 2. 按变体 × 平台构建并推送单架构镜像
   # ------------------------------------------------------------------
   build-and-publish:
     name: Build ${{ matrix.variant }} (${{ matrix.platform }})
-    needs: detect
+    needs: [detect, test]
     # 注意1: jobs.<job_id>.if 的 context 不含 matrix (用了会 "Unrecognized named-value"
     #        导致整个 workflow 文件无效, run 45611004212/45612474337 的教训)。
     #        variant 开关改由 steps 级 if (支持 matrix+needs) 配合 enabled_ref 实现。
     # 注意2: if 表达式必须单行 —— YAML 折叠标量(>-)对更深缩进的行会保留换行。
     # otel 变体仅在官方 stable 仓库已发布双架构 otel 模块时才构建 (enabled_ref 下推到步骤)。
-    if: needs.detect.outputs.should_build == 'true' && github.repository_owner == 'blueapple168'
+    if: needs.detect.outputs.should_build == 'true' && needs.test.result == 'success' && github.repository_owner == 'blueapple168'
     # 只在本仓库跑, 避免 fork 后别人的 push 也触发构建/推送 ghcr。
     # 如需更稳的判定可换成数字 ID: github.repository_id == '<你的仓库数字ID>' (改名免疫)。
     runs-on: ${{ matrix.runner }}
@@ -331,6 +427,7 @@ jobs:
             --build-arg "OS_VERSION=20-1070a" \
             --build-arg "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
             --build-arg "NGINX_VERSION=${VER}" \
+            --cache-from "type=gha,scope=test-${{ matrix.variant }}-${{ matrix.platform }}" \
             --platform "${{ matrix.platform }}" \
             --tag "${IMAGE_REPO}:${ARCH_TAG}" \
             --metadata-file "${GITHUB_WORKSPACE}/buildx-${ARCH_TAG}.json" \
