@@ -301,9 +301,20 @@ jobs:
             sleep 1
           done
           # 通用检查: 首页可访问 + 无 lua 初始化错误
-          code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
-          echo "GET / -> HTTP ${code}"
-          [ "${code}" = "200" ] || { echo "::error::首页返回 HTTP ${code}" >&2; docker logs sw-test; exit 1; }
+          # check-fair 例外: 业务配置是 proxy_pass 到 upstream + check 主动健康检查,
+          # 测试环境无后端, 所有节点被 check 摘除, GET / 返回 504 属预期;
+          # 改为验证容器存活 + check_status 状态页 (证明 check 模块在工作)。
+          if [ "${{ matrix.variant }}" = "check-fair" ]; then
+            st=$(docker exec sw-test curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8081/check_status")
+            echo "check_status -> HTTP ${st}"
+            [ "${st}" = "200" ] || { echo "::error::check_status 返回 HTTP ${st}" >&2; docker logs sw-test; exit 1; }
+            body=$(docker exec sw-test curl -fsS "http://127.0.0.1:8081/check_status")
+            echo "${body}" | grep -q "biz_backend" || { echo "::error::check_status 页面未包含 upstream 名称" >&2; exit 1; }
+          else
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
+            echo "GET / -> HTTP ${code}"
+            [ "${code}" = "200" ] || { echo "::error::首页返回 HTTP ${code}" >&2; docker logs sw-test; exit 1; }
+          fi
           if docker logs sw-test 2>&1 | grep -q "init_worker_by_lua error"; then
             echo "::error::lua 初始化失败" >&2
             docker logs sw-test
