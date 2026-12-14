@@ -20,6 +20,11 @@ if [ -n "${SW_COLLECTOR_ADDRESS:-}" ]; then
 else
     echo "Collector:  <未设置, 上报关闭, 仅本地埋点>"
 fi
+if [ -n "${SW_AUTHENTICATION:-}" ]; then
+    echo "Auth:       已配置 (${SW_AUTHENTICATION_HEADER:-Authentication} 头)"
+else
+    echo "Auth:       <未配置>"
+fi
 echo "Timezone:   ${TZ}"
 echo "==========================================="
 

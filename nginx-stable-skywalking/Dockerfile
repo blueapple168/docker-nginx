@@ -128,6 +128,22 @@ RUN set -eux; \
     cp -r "${LRUCACHE_DIR}/lib/"* "${LUA_LIB_DIR}/"; \
     cp "${TABLEPOOL_DIR}/lib/"*.lua "${LUA_LIB_DIR}/"; \
     \
+    # ---------- 认证补丁 ----------
+    # skywalking-nginx-lua v1.0.1 的上报请求只带 Content-Type, 不支持认证;
+    # 而 OAP 开启 receiver-sharing-server authentication 后会拒绝无令牌的上报。
+    # OAP HTTP 上报的认证头与 Java/NodeJS agent 的 gRPC token 对应 (同值)。
+    # 补丁: client.lua 的三个上报请求 (reportProperties/keepAlive/v3/segments)
+    # 统一追加认证头; 令牌由环境变量 SW_AUTHENTICATION 注入,
+    # 头名称可用 SW_AUTHENTICATION_HEADER 覆盖 (默认 Authentication)。
+    sed -i '/^local Const = require/a local AUTH_TOKEN = os.getenv("SW_AUTHENTICATION") or ""' \
+        "${LUA_LIB_DIR}/skywalking/client.lua"; \
+    sed -i '/^local Const = require/a local AUTH_HEADER = os.getenv("SW_AUTHENTICATION_HEADER") or "Authentication"' \
+        "${LUA_LIB_DIR}/skywalking/client.lua"; \
+    sed -i 's|            \["Content-Type"\] = "application/json",|            ["Content-Type"] = "application/json",\n            [AUTH_HEADER] = AUTH_TOKEN,|' \
+        "${LUA_LIB_DIR}/skywalking/client.lua"; \
+    # 校验补丁结果: 2 处变量定义 + 3 处请求头 = 5 行
+    grep -cE "AUTH_TOKEN|AUTH_HEADER" "${LUA_LIB_DIR}/skywalking/client.lua" | grep -qx "5"; \
+    \
     # ---------- nginx 编译 (lua-nginx-module 编入) ----------
     CC_OPT_COMMON="-O2 -g -pipe -Wall -Werror=format-security -Wp,-D_FORTIFY_SOURCE=2 -Wp,-D_GLIBCXX_ASSERTIONS -fexceptions -fstack-protector-strong -grecord-gcc-switches -fasynchronous-unwind-tables -fstack-clash-protection -fPIC"; \
     cd "nginx-${NGINX_VERSION}"; \
@@ -223,6 +239,8 @@ RUN chmod +x /usr/local/bin/start.sh; \
 ENV SW_SERVICE_NAME=default::nginx-service \
     SW_SERVICE_INSTANCE=nginx-instance-1 \
     SW_COLLECTOR_ADDRESS= \
+    SW_AUTHENTICATION= \
+    SW_AUTHENTICATION_HEADER=Authentication \
     SW_IGNORE_SUFFIX=.jpg,.jpeg,.js,.css,.png,.bmp,.gif,.ico,.mp3,.mp4,.svg
 
 EXPOSE 8080

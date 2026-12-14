@@ -79,7 +79,25 @@ UOS Server 基础镜像 + nginx 官方 stable 版本的多架构（`linux/amd64`
 - **仓库可见性**：若仓库为 private，`ubuntu-24.04-arm` 不可免费用，需评估费用或退回 QEMU 方案。
 - **GHCR 首次推送**后，包默认为 private，需到 GitHub Packages 设置里按需调整可见性（内网拉取需能访问 ghcr.io）。
 - otel 镜像的 `nginx.conf` 默认上报端点 `${OTEL_ENDPOINT:-otel-collector:4317}`，可用环境变量 `OTEL_ENDPOINT` / `OTEL_TOKEN` / `OTEL_SERVICE_NAME` 覆盖。
-- skywalking 镜像基于 apache/skywalking-nginx-lua 官方方案（LuaJIT2 + lua-nginx-module + lua-cjson，v1.0.1 已自带 resty/http 与 resty/jit-uuid），运行时环境变量：`SW_SERVICE_NAME` / `SW_SERVICE_INSTANCE` / `SW_COLLECTOR_ADDRESS`（SkyWalking OAP HTTP 地址，如 `http://oap:12800`，未设置则仅本地埋点不上报）/ `SW_IGNORE_SUFFIX`；健康检查 `GET /health`，状态 `GET /skywalking/status`。
+- skywalking 镜像基于 apache/skywalking-nginx-lua 官方方案（LuaJIT2 + lua-nginx-module + lua-cjson + lua-tablepool，v1.0.1 已自带 resty/http 与 resty/jit-uuid），运行时环境变量：`SW_SERVICE_NAME` / `SW_SERVICE_INSTANCE` / `SW_COLLECTOR_ADDRESS` / `SW_AUTHENTICATION` / `SW_AUTHENTICATION_HEADER` / `SW_IGNORE_SUFFIX`；健康检查 `GET /health`，状态 `GET /skywalking/status`。
+- **认证令牌（Token）**：OAP 开启 `receiver-sharing-server` 认证后，镜像内置补丁会让三个上报请求（reportProperties / keepAlive / v3/segments）自动携带认证头。与 Java / NodeJS agent 的令牌**同值**（Java 对应 `SW_AGENT_AUTHENTICATION`，NodeJS 对应 `SW_AGENT_REPORTER_GRPC_AUTHENTICATION`）：
+
+  | 环境变量 | 默认值 | 说明 |
+  |---|---|---|
+  | `SW_AUTHENTICATION` | 空 | 认证令牌，与 Java/NodeJS agent 配置的 token 相同 |
+  | `SW_AUTHENTICATION_HEADER` | `Authentication` | 认证头名称（一般无需修改） |
+  | `SW_COLLECTOR_ADDRESS` | 空 | OAP **HTTP** 上报地址 |
+
+  ⚠️ **注意协议差异**：nginx-lua 走 **HTTP 协议**上报（OAP 的 HTTP 端口，默认 12800），而 Java / NodeJS agent 走 **gRPC**（通常 11800/11843）。不能直接把 Java agent 的 gRPC 地址填给 `SW_COLLECTOR_ADDRESS`，需要使用 OAP 的 HTTP 接入地址。运行示例（占位符自行替换）：
+
+  ```bash
+  docker run --rm -it \
+    -e SW_SERVICE_NAME="<分组::应用名称>" \
+    -e SW_COLLECTOR_ADDRESS="http://<OAP-HTTP地址>:<HTTP端口>" \
+    -e SW_AUTHENTICATION="<令牌>" \
+    -p 8080:8080 \
+    ghcr.io/blueapple168/nginx:1.30.9-skywalking
+  ```
 - Actions 引用中 `docker/setup-buildx-action`、`docker/login-action`、`lhotari/sandboxed-trivy-action` 已按参考 workflow 用 commit SHA 锁定；`actions/checkout@v5`、`actions/upload-artifact@v4` 建议后续也换成 SHA 锁定。
 
 ## 快速开始
