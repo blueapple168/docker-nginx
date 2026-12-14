@@ -144,6 +144,14 @@ RUN set -eux; \
     # 校验补丁结果: 2 处变量定义 + 3 处请求头 = 5 行
     grep -cE "AUTH_TOKEN|AUTH_HEADER" "${LUA_LIB_DIR}/skywalking/client.lua" | grep -qx "5"; \
     \
+    # ---------- HTTPS 支持补丁 ----------
+    # OAP 网关走 TLS (如 https://<OAP地址>:<HTTPS端口>), bundled lua-resty-http v0.14
+    # 对 https 默认 ssl_verify=true, 自签/内部 CA 证书必然握手失败。
+    # 给三个上报请求统一追加 ssl_verify = false (内网自签场景标准做法)。
+    sed -i 's|        method = "POST",|        method = "POST",\n        ssl_verify = false,|' \
+        "${LUA_LIB_DIR}/skywalking/client.lua"; \
+    grep -c "ssl_verify = false" "${LUA_LIB_DIR}/skywalking/client.lua" | grep -qx "3"; \
+    \
     # ---------- nginx 编译 (lua-nginx-module 编入) ----------
     CC_OPT_COMMON="-O2 -g -pipe -Wall -Werror=format-security -Wp,-D_FORTIFY_SOURCE=2 -Wp,-D_GLIBCXX_ASSERTIONS -fexceptions -fstack-protector-strong -grecord-gcc-switches -fasynchronous-unwind-tables -fstack-clash-protection -fPIC"; \
     cd "nginx-${NGINX_VERSION}"; \
