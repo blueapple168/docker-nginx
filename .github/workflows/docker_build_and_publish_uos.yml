@@ -297,7 +297,7 @@ jobs:
           docker run -d --name sw-test -p 18080:8080 "sw-test:${{ matrix.variant }}"
           # 等待 nginx 就绪
           for i in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:18080/" >/dev/null 2>&1; then break; fi
+            if curl -fsS --max-time 3 "http://127.0.0.1:18080/" >/dev/null 2>&1; then break; fi
             sleep 1
           done
           # 通用检查: 首页可访问 + 无 lua 初始化错误
@@ -305,13 +305,16 @@ jobs:
           # 测试环境无后端, 所有节点被 check 摘除, GET / 返回 504 属预期;
           # 改为验证容器存活 + check_status 状态页 (证明 check 模块在工作)。
           if [ "${{ matrix.variant }}" = "check-fair" ]; then
-            st=$(docker exec sw-test curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8081/check_status")
+            echo "== container state =="
+            docker ps --filter name=sw-test
+            echo "== check_status probe =="
+            st=$(docker exec sw-test curl -s --max-time 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:8081/check_status" 2>&1)
             echo "check_status -> HTTP ${st}"
-            [ "${st}" = "200" ] || { echo "::error::check_status 返回 HTTP ${st}" >&2; docker logs sw-test; exit 1; }
-            body=$(docker exec sw-test curl -fsS "http://127.0.0.1:8081/check_status")
+            [ "${st}" = "200" ] || { echo "::error::check_status 返回 ${st}" >&2; docker logs sw-test; exit 1; }
+            body=$(docker exec sw-test curl -s --max-time 5 "http://127.0.0.1:8081/check_status")
             echo "${body}" | grep -q "biz_backend" || { echo "::error::check_status 页面未包含 upstream 名称" >&2; exit 1; }
           else
-            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
+            code=$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:18080/")
             echo "GET / -> HTTP ${code}"
             [ "${code}" = "200" ] || { echo "::error::首页返回 HTTP ${code}" >&2; docker logs sw-test; exit 1; }
           fi
@@ -330,13 +333,13 @@ jobs:
               -e SW_COLLECTOR_ADDRESS="http://127.0.0.1:1" \
               "sw-test:${{ matrix.variant }}"
             for i in $(seq 1 30); do
-              if curl -fsS "http://127.0.0.1:18080/health" >/dev/null 2>&1; then break; fi
+              if curl -fsS --max-time 3 "http://127.0.0.1:18080/health" >/dev/null 2>&1; then break; fi
               sleep 1
             done
-            health=$(curl -fsS "http://127.0.0.1:18080/health")
+            health=$(curl -fsS --max-time 5 "http://127.0.0.1:18080/health")
             echo "health: ${health}"
             echo "${health}" | grep -q "healthy"
-            status=$(curl -fsS "http://127.0.0.1:18080/skywalking/status")
+            status=$(curl -fsS --max-time 5 "http://127.0.0.1:18080/skywalking/status")
             echo "status: ${status}"
             echo "${status}" | grep -q '"status":"ok"'
             echo "${status}" | grep -q '127.0.0.1:1'
