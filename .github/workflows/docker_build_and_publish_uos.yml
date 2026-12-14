@@ -193,6 +193,7 @@ jobs:
             "https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/v0.10.29R2" \
             "https://codeload.github.com/openresty/lua-resty-core/tar.gz/refs/tags/v0.1.32" \
             "https://codeload.github.com/openresty/lua-resty-lrucache/tar.gz/refs/tags/v0.13" \
+            "https://codeload.github.com/openresty/lua-tablepool/tar.gz/refs/tags/v0.03" \
             "https://codeload.github.com/openresty/lua-cjson/tar.gz/refs/tags/2.1.0.11" \
             "https://codeload.github.com/apache/skywalking-nginx-lua/tar.gz/refs/tags/v1.0.1"; do
             c=$(curl -sS -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 30 -I "$u" 2>/dev/null || echo "000")

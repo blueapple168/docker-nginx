@@ -25,6 +25,9 @@
 #   LUA_NGINX_MODULE_VERSION    openresty/lua-nginx-module tag (R2 系列兼容新 nginx)
 #   LUA_RESTY_CORE_VERSION      lua-resty-core tag
 #   LUA_RESTY_LRUCACHE_VERSION  lua-resty-lrucache tag
+#   LUA_TABLEPOOL_VERSION       lua-tablepool tag (skywalking util.lua 主 chunk
+#                               无条件 require; 自身依赖 table.new/table.clear,
+#                               由 openresty luajit2 fork 内置提供)
 #   LUA_CJSON_VERSION           lua-cjson tag
 #   SKYWALKING_NGINX_LUA_VERSION apache/skywalking-nginx-lua tag
 # =====================================================================
@@ -33,6 +36,7 @@ ARG LUAJIT_VERSION=v2.1-20250826
 ARG LUA_NGINX_MODULE_VERSION=v0.10.29R2
 ARG LUA_RESTY_CORE_VERSION=v0.1.32
 ARG LUA_RESTY_LRUCACHE_VERSION=v0.13
+ARG LUA_TABLEPOOL_VERSION=v0.03
 ARG LUA_CJSON_VERSION=2.1.0.11
 ARG SKYWALKING_NGINX_LUA_VERSION=v1.0.1
 
@@ -56,6 +60,7 @@ ARG LUAJIT_VERSION
 ARG LUA_NGINX_MODULE_VERSION
 ARG LUA_RESTY_CORE_VERSION
 ARG LUA_RESTY_LRUCACHE_VERSION
+ARG LUA_TABLEPOOL_VERSION
 ARG LUA_CJSON_VERSION
 ARG SKYWALKING_NGINX_LUA_VERSION
 
@@ -82,6 +87,7 @@ RUN set -eux; \
     curl -fsSL --retry 3 "https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/${LUA_NGINX_MODULE_VERSION}" -o lua-nginx-module.tar.gz; \
     curl -fsSL --retry 3 "https://codeload.github.com/openresty/lua-resty-core/tar.gz/refs/tags/${LUA_RESTY_CORE_VERSION}" -o lua-resty-core.tar.gz; \
     curl -fsSL --retry 3 "https://codeload.github.com/openresty/lua-resty-lrucache/tar.gz/refs/tags/${LUA_RESTY_LRUCACHE_VERSION}" -o lua-resty-lrucache.tar.gz; \
+    curl -fsSL --retry 3 "https://codeload.github.com/openresty/lua-tablepool/tar.gz/refs/tags/${LUA_TABLEPOOL_VERSION}" -o lua-tablepool.tar.gz; \
     curl -fsSL --retry 3 "https://codeload.github.com/openresty/lua-cjson/tar.gz/refs/tags/${LUA_CJSON_VERSION}" -o lua-cjson.tar.gz; \
     curl -fsSL --retry 3 "https://codeload.github.com/apache/skywalking-nginx-lua/tar.gz/refs/tags/${SKYWALKING_NGINX_LUA_VERSION}" -o skywalking-nginx-lua.tar.gz; \
     tar zxf nginx.tar.gz; \
@@ -89,6 +95,7 @@ RUN set -eux; \
     tar zxf lua-nginx-module.tar.gz; \
     tar zxf lua-resty-core.tar.gz; \
     tar zxf lua-resty-lrucache.tar.gz; \
+    tar zxf lua-tablepool.tar.gz; \
     tar zxf lua-cjson.tar.gz; \
     tar zxf skywalking-nginx-lua.tar.gz; \
     # 目录名统一去掉 tag 前缀 v
@@ -96,6 +103,7 @@ RUN set -eux; \
     LUA_MOD_DIR="lua-nginx-module-${LUA_NGINX_MODULE_VERSION#v}"; \
     CORE_DIR="lua-resty-core-${LUA_RESTY_CORE_VERSION#v}"; \
     LRUCACHE_DIR="lua-resty-lrucache-${LUA_RESTY_LRUCACHE_VERSION#v}"; \
+    TABLEPOOL_DIR="lua-tablepool-${LUA_TABLEPOOL_VERSION#v}"; \
     CJSON_DIR="lua-cjson-${LUA_CJSON_VERSION#v}"; \
     SW_DIR="skywalking-nginx-lua-${SKYWALKING_NGINX_LUA_VERSION#v}"; \
     \
@@ -118,6 +126,7 @@ RUN set -eux; \
     cp -r "${SW_DIR}/lib/"* "${LUA_LIB_DIR}/"; \
     cp -r "${CORE_DIR}/lib/"* "${LUA_LIB_DIR}/"; \
     cp -r "${LRUCACHE_DIR}/lib/"* "${LUA_LIB_DIR}/"; \
+    cp "${TABLEPOOL_DIR}/lib/"*.lua "${LUA_LIB_DIR}/"; \
     \
     # ---------- nginx 编译 (lua-nginx-module 编入) ----------
     CC_OPT_COMMON="-O2 -g -pipe -Wall -Werror=format-security -Wp,-D_FORTIFY_SOURCE=2 -Wp,-D_GLIBCXX_ASSERTIONS -fexceptions -fstack-protector-strong -grecord-gcc-switches -fasynchronous-unwind-tables -fstack-clash-protection -fPIC"; \
@@ -187,6 +196,7 @@ RUN set -eux; \
     # ---------- 清理 ----------
     rm -rf /usr/src/nginx* /usr/src/luajit2* /usr/src/lua-nginx-module* \
            /usr/src/lua-resty-core* /usr/src/lua-resty-lrucache* \
+           /usr/src/lua-tablepool* \
            /usr/src/lua-cjson* /usr/src/skywalking-nginx-lua* /usr/src/*.tar.gz \
            /var/cache/yum/* /var/tmp/* /tmp/*; \
     yum clean all; \
