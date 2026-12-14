@@ -191,7 +191,7 @@ jobs:
             "https://nginx.org/download/nginx-${VER}.tar.gz" \
             "https://codeload.github.com/openresty/luajit2/tar.gz/refs/tags/v2.1-20250826" \
             "https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/v0.10.29R2" \
-            "https://codeload.github.com/openresty/lua-resty-core/tar.gz/refs/tags/v0.1.31" \
+            "https://codeload.github.com/openresty/lua-resty-core/tar.gz/refs/tags/v0.1.32" \
             "https://codeload.github.com/openresty/lua-resty-lrucache/tar.gz/refs/tags/v0.13" \
             "https://codeload.github.com/openresty/lua-cjson/tar.gz/refs/tags/2.1.0.11" \
             "https://codeload.github.com/apache/skywalking-nginx-lua/tar.gz/refs/tags/v1.0.1"; do

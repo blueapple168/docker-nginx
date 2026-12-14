@@ -8,6 +8,9 @@
 #     LuaJIT2 + lua-nginx-module (add-module 编译进 nginx) + lua-cjson
 #   - lua-nginx-module 自 0.10.16 起强制依赖 lua-resty-core (+ lua-resty-lrucache),
 #     缺失时 nginx 启动即报 "failed to load the 'resty.core' module"
+#     注意: resty-core 对 lua-nginx-module 严格版本配对 (base.lua 检查 ngx_lua_version):
+#     v0.1.31 <-> 0.10.28, v0.1.32 <-> 0.10.29 (与 v0.10.29R2 配套)
+#     版本不配对时报 "ngx_http_lua_module 0.10.28 required"
 #   - skywalking-nginx-lua v1.0.1 已自带 resty/http.lua、resty/jit-uuid.lua,
 #     无需另装 lua-resty-http / lua-resty-jit-uuid
 #   - 接线遵循官方 examples/nginx.conf:
@@ -28,7 +31,7 @@
 ARG NGINX_VERSION=1.30.8
 ARG LUAJIT_VERSION=v2.1-20250826
 ARG LUA_NGINX_MODULE_VERSION=v0.10.29R2
-ARG LUA_RESTY_CORE_VERSION=v0.1.31
+ARG LUA_RESTY_CORE_VERSION=v0.1.32
 ARG LUA_RESTY_LRUCACHE_VERSION=v0.13
 ARG LUA_CJSON_VERSION=2.1.0.11
 ARG SKYWALKING_NGINX_LUA_VERSION=v1.0.1
@@ -195,6 +198,10 @@ COPY nginx.conf /etc/nginx/nginx.conf
 COPY default.conf /etc/nginx/conf.d/default.conf
 COPY start.sh /usr/local/bin/start.sh
 COPY index.html /usr/share/nginx/html/index.html
+
+# 构建期配置校验: nginx -t 会加载 resty.core, 能提前发现 lua-nginx-module 与
+# lua-resty-core 版本不配对问题 (否则只能在容器启动时暴露)
+RUN /usr/sbin/nginx -t
 
 RUN chmod +x /usr/local/bin/start.sh; \
     chown -R nginx:nginx /var/cache/nginx; \
